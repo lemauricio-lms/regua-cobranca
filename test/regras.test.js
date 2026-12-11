@@ -40,3 +40,12 @@ test('cobrança em aberto não gera outra', () => {
   const r = validarProposta(d('D5'), P, { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' }, { status: 'PARCELAMENTO_EM_ANDAMENTO' });
   assert.equal(r.ok, false);
 });
+
+test('negativação depende de regra da empresa', () => {
+  const p = { ...base, acao: 'sugerir_negativacao' };
+  const com = (extra) => validarProposta(d('D3'), normalizarPolitica(extra), p).ok;
+  assert.equal(com({}), false);
+  assert.equal(com({ negativacaoDias: 90 }), true);
+  assert.equal(com({ negativacaoDias: 365 }), false);
+  assert.equal(com({ negativacaoDias: 90, negativacaoValorMin: 200 }), false);
+});

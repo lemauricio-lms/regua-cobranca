@@ -62,7 +62,8 @@ $('#rodar').onclick = async () => {
   botao.disabled = true; avisar('O agente está analisando a carteira. Pode levar até um minuto.');
   try {
     const r = await api('api/agente', {
-      politica: { descontoMaxPct: +$('#desconto').value, parcelasMax: +$('#parcelas').value },
+      politica: { descontoMaxPct: +$('#desconto').value, parcelasMax: +$('#parcelas').value,
+        negativacaoDias: +$('#neg-dias').value, negativacaoValorMin: +$('#neg-valor').value },
       acompanhar: Object.values(cobrancas).map((pagamento_id) => ({ pagamento_id })) });
     $('#resumo').hidden = false;
     $('#resumo').replaceChildren(el('strong', { textContent: 'Resumo do agente' }), el('p', { textContent: r.resumo.replace(/\*\*/g, '') }),
