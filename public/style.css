@@ -1,0 +1,21 @@
+:root{--azul:#1d4ed8;--tinta:#14213d;--cinza:#5b6475;--linha:#dfe3ea}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;color:var(--tinta);background:#f6f7fa}
+header,main{max-width:960px;margin:0 auto;padding:16px}
+h1{margin:0;color:var(--azul)} header p{margin:4px 0;color:var(--cinza)}
+.selo{font-size:12px;background:#fff1d6;padding:2px 8px;border-radius:99px}
+.painel,.cartao,#resumo,details{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:14px;margin-bottom:12px}
+.painel{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+label{display:grid;gap:4px;font-size:12px;color:var(--cinza)}
+input,textarea{font:inherit;padding:8px;border:1px solid var(--linha);border-radius:8px}
+textarea{width:100%;min-height:80px}
+button{font:inherit;padding:9px 16px;border:0;border-radius:8px;background:var(--azul);color:#fff;cursor:pointer}
+button.sec{background:#e8ecf6;color:var(--tinta)} button:disabled{opacity:.5;cursor:wait}
+.rolagem{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--linha);vertical-align:top}
+.cartao h3{margin:0 0 4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:#e8ecf6}
+.tag.escalar_humano{background:#fff1d6}.tag.sugerir_negativacao{background:#ffe0e0}.tag.encerrar{background:#dcf5e3}
+.acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.rejeitado{color:#b42318}

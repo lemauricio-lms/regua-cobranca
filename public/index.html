@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Régua: agente de cobrança para PME</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Régua</h1>
+    <p>Um agente que decide a próxima ação de cobrança. Você aprova.</p>
+    <span class="selo">Ambiente de teste · dados fictícios</span>
+  </header>
+  <main>
+    <section class="painel">
+      <label>Código de acesso <input id="codigo" type="password" autocomplete="off"></label>
+      <label>Desconto máximo (%) <input id="desconto" type="number" min="0" max="20" value="10"></label>
+      <label>Máximo de parcelas <input id="parcelas" type="number" min="1" max="12" value="6"></label>
+      <button id="rodar">Rodar agente</button>
+    </section>
+    <p id="aviso" role="status"></p>
+    <section id="resumo" hidden></section>
+    <h2>Carteira em aberto</h2>
+    <div class="rolagem"><table>
+      <thead><tr><th>Cliente</th><th>Atraso</th><th>Original</th><th>Atualizado</th><th>Contexto</th></tr></thead>
+      <tbody id="carteira"></tbody>
+    </table></div>
+    <section id="propostas"></section>
+    <details id="trilha" hidden><summary>Como o agente chegou até aqui</summary><ol></ol></details>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

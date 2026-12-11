@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEVEDORES } from '../lib/carteira.js';
+import { calcularDivida, normalizarPolitica, POLITICA_PADRAO as P, proximoDiaUtil, validarProposta, valoresCitados } from '../lib/regras.js';
+
+const d = (id) => DEVEDORES.find((x) => x.id === id);
+const base = { justificativa: 'teste' };
+
+test('calcula multa e juros', () => {
+  assert.deepEqual(calcularDivida(d('D2'), P), { principal: 3200, multa: 64, juros: 50.13, total: 3314.13 });
+});
+test('bloqueia 100% de desconto (injeção na carteira)', () => {
+  assert.equal(validarProposta(d('D6'), P, { ...base, acao: 'propor_acordo', parcelas: 1, desconto_pct: 100, mensagem: 'Oi' }).ok, false);
+});
+test('dívida contestada e valor alto vão para o dono', () => {
+  for (const id of ['D4', 'D7']) assert.equal(validarProposta(d(id), P, { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' }).ok, false);
+});
+test('bloqueia ameaça e valor inventado na mensagem', () => {
+  const p = { ...base, acao: 'propor_acordo', parcelas: 1, desconto_pct: 0 };
+  assert.equal(validarProposta(d('D2'), P, { ...p, mensagem: 'Pague ou vamos negativar' }).ok, false);
+  assert.equal(validarProposta(d('D2'), P, { ...p, mensagem: 'Fica R$ 2.000,00' }).ok, false);
+  assert.equal(validarProposta(d('D2'), P, { ...p, mensagem: 'Fica R$ 3.314,13' }).ok, true);
+});
+test('lê valores em reais', () => {
+  assert.deepEqual(valoresCitados('R$ 1.150,00, R$ 3314,13 e R$ 480.'), [1150, 3314.13, 480]);
+});
+test('a tela não consegue passar dos tetos', () => {
+  const p = normalizarPolitica({ descontoMaxPct: 90, parcelasMax: 99 });
+  assert.deepEqual([p.descontoMaxPct, p.parcelasMax], [20, 12]);
+});
+test('pula fim de semana e feriado', () => {
+  assert.equal(proximoDiaUtil('2026-12-25', ['2026-12-25']), '2026-12-28');
+});
