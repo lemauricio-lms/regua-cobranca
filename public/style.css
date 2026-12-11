@@ -19,3 +19,5 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--linha);vertical-
 .tag.escalar_humano{background:#fff1d6}.tag.sugerir_negativacao{background:#ffe0e0}.tag.encerrar{background:#dcf5e3}
 .acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
 .rejeitado{color:#b42318}
+#resumo p{white-space:pre-line}
+.erro{color:#b42318;width:100%}

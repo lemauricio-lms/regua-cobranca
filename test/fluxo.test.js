@@ -26,7 +26,7 @@ globalThis.fetch = async (url, op = {}) => {
   if (url.includes('/payments?')) return ok({ data: [] });
   if (url.includes('/customers?')) return ok({ data: [] });
   if (url.endsWith('/customers')) return ok({ id: 'cus_1' });
-  return ok({ id: 'pay_1', status: url.endsWith('receiveInCash') ? 'RECEIVED_IN_CASH' : 'PENDING', value: 10, invoiceUrl: 'https://sandbox.asaas.com/i/1' });
+  return ok({ id: 'pay_1_a1B2', status: url.endsWith('receiveInCash') ? 'RECEIVED_IN_CASH' : 'PENDING', value: 10, invoiceUrl: 'https://sandbox.asaas.com/i/1' });
 };
 const rodar = async (handler, req) => {
   const res = { status(c) { this.code = c; return this; }, json(j) { this.body = j; return this; } };
@@ -51,5 +51,5 @@ test('agente → aprovação → cobrança → pagamento', async () => {
   assert.equal(criada.corpo.installmentCount, 3);
   assert.equal(criada.headers['User-Agent'], 'regua-case/1.0');
 
-  assert.equal((await rodar(pagamento, { body: { id: 'pay_1' } })).body.status, 'RECEIVED_IN_CASH');
+  assert.equal((await rodar(pagamento, { body: { id: 'pay_1_a1B2' } })).body.status, 'RECEIVED_IN_CASH');
 });

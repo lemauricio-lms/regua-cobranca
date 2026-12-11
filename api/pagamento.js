@@ -5,7 +5,7 @@ import { autorizar } from '../lib/seguranca.js';
 export default async function handler(req, res) {
   if (!autorizar(req, res)) return;
   const id = req.method === 'POST' ? req.body?.id : req.query?.id;
-  if (!/^pay_[A-Za-z0-9]+$/.test(id || '')) return res.status(400).json({ erro: 'id inválido' });
+  if (!/^pay_[A-Za-z0-9_]+$/.test(id || '')) return res.status(400).json({ erro: `ID de cobrança inválido: ${String(id).slice(0, 40)}` });
   try {
     let p = await consultarPagamento(id);
     if (req.method === 'POST') p = await simularPagamento(p, hojeSP()); // só existe no sandbox

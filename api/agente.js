@@ -1,7 +1,7 @@
 import { DEVEDORES } from '../lib/carteira.js';
 import { rodarAgente } from '../lib/agente.js';
-import { consultarFeriados, consultarPagamento } from '../lib/apis.js';
-import { ACOES_COM_COBRANCA, hojeSP, normalizarPolitica, proximoDiaUtil, somaDias } from '../lib/regras.js';
+import { consultarFeriados, consultarPagamento, consultarParcelas } from '../lib/apis.js';
+import { ACOES_COM_COBRANCA, STATUS_PAGO, hojeSP, normalizarPolitica, proximoDiaUtil, somaDias } from '../lib/regras.js';
 import { assinar, autorizar } from '../lib/seguranca.js';
 
 export default async function handler(req, res) {
@@ -14,10 +14,17 @@ export default async function handler(req, res) {
     // Acompanhamento: o status vem do Asaas, não do navegador.
     const eventos = {};
     for (const item of (req.body?.acompanhar || []).slice(0, DEVEDORES.length)) {
-      if (!/^pay_[A-Za-z0-9]+$/.test(item.pagamento_id || '')) continue;
+      if (!/^pay_[A-Za-z0-9_]+$/.test(item.pagamento_id || '')) continue;
       const p = await consultarPagamento(item.pagamento_id);
       const id = String(p.externalReference || '').split('_')[0];
-      eventos[id] = { cobranca_criada: true, status: p.status, vencimento: p.dueDate, valor: p.value };
+      const evento = { cobranca_criada: true, status: p.status, vencimento: p.dueDate, valor: p.value };
+      if (p.installment) {
+        const { data = [] } = await consultarParcelas(p.installment);
+        const pagas = data.filter((x) => STATUS_PAGO.includes(x.status)).length;
+        Object.assign(evento, { parcelas_pagas: pagas, parcelas_total: data.length });
+        if (!data.length || pagas < data.length) evento.status = 'PARCELAMENTO_EM_ANDAMENTO';
+      }
+      eventos[id] = evento;
     }
 
     const resultado = await rodarAgente({ devedores: DEVEDORES, politica, eventos });

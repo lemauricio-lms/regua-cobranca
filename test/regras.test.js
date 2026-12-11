@@ -31,3 +31,12 @@ test('a tela não consegue passar dos tetos', () => {
 test('pula fim de semana e feriado', () => {
   assert.equal(proximoDiaUtil('2026-12-25', ['2026-12-25']), '2026-12-28');
 });
+
+test('parcelas arredondam como no Asaas', () => {
+  const r = validarProposta(d('D5'), P, { ...base, acao: 'propor_acordo', parcelas: 4, desconto_pct: 0, mensagem: '4x de R$ 300,43' });
+  assert.deepEqual([r.ok, r.acordo.valor_parcela, r.acordo.valor_ultima_parcela], [true, 300.43, 300.46]);
+});
+test('cobrança em aberto não gera outra', () => {
+  const r = validarProposta(d('D5'), P, { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' }, { status: 'PARCELAMENTO_EM_ANDAMENTO' });
+  assert.equal(r.ok, false);
+});
