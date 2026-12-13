@@ -135,7 +135,7 @@ $('#fechar-regras').onclick = $('#cancelar-regras').onclick = () => $('#modal-re
 $('#modal-regras').addEventListener('click', (e) => { if (e.target === $('#modal-regras')) $('#modal-regras').close(); });
 
 // ---------- Entrada ----------
-function mostrar(app) { $('#gate').hidden = app; $('#app').hidden = !app; $('#sair').hidden = !app; }
+function mostrar(app) { $('#gate').hidden = app; $('#app').hidden = !app; $('#sair').hidden = !app; $('#recomecar').hidden = !app; }
 function sair(msg = '') {
   estado.codigo = ''; salvar(sessionStorage, 'codigo', ''); mostrar(false); $('#erro-codigo').textContent = msg; $('#codigo').focus();
 }
@@ -156,6 +156,11 @@ $('#form-codigo').onsubmit = async (e) => {
   botao.disabled = false;
 };
 $('#sair').onclick = () => sair();
+$('#recomecar').onclick = () => {
+  for (const k of ['cobrancas', 'decisoes', 'locais']) { estado[k] = {}; salvar(sessionStorage, k, {}); }
+  estado.resultado = null; estado.regrasMudaram = false; estado.rodando = false;
+  renderTudo(); window.scrollTo({ top: 0, behavior: 'smooth' }); aviso('Demonstração reiniciada');
+};
 
 // ---------- Tela ----------
 const soma = (xs) => xs.reduce((a, b) => a + b, 0);
