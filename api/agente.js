@@ -15,6 +15,10 @@ export default async function handler(req, res) {
 
     // Acompanhamento: o status vem do Asaas, não do navegador.
     const eventos = {};
+    const hojeBase = hojeSP();
+    for (const d of DEVEDORES) {
+      if (d.eventoInicial) eventos[d.id] = { cobranca_criada: true, status: d.eventoInicial.status, vencimento: somaDias(hojeBase, d.eventoInicial.vencimentoEmDias), valor: d.valor };
+    }
     for (const item of (req.body?.acompanhar || []).slice(0, DEVEDORES.length)) {
       if (!/^pay_[A-Za-z0-9_]+$/.test(item.pagamento_id || '')) continue;
       const p = await consultarPagamento(item.pagamento_id);

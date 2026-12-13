@@ -60,6 +60,7 @@ O agente não tem ferramenta que crie cobrança ou envie mensagem.
 ## Limites conhecidos
 
 - As regras ficam só no navegador (localStorage), sem usuário nem histórico de mudanças.
+- A carteira tem 8 clientes fictícios. Dois já nascem com histórico, para as quatro colunas terem cartão: a Oficina Dois Irmãos (pagamento já recebido) e a Padaria Bom Pão (boleto emitido, ainda não pago). Não há cobrança real por trás deles.
 - Carteira fictícia e fixa, sem banco de dados: o acompanhamento e as decisões ficam só na sessão do navegador.
 - O botão de WhatsApp abre a conversa com texto pronto, sem número: o dono escolhe o contato. A Régua não envia nada.
 - As decisões do dono não têm registro de quem decidiu nem quando (auditoria fica para produção).
