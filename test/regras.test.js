@@ -49,3 +49,12 @@ test('negativação depende de regra da empresa', () => {
   assert.equal(com({ negativacaoDias: 365 }), false);
   assert.equal(com({ negativacaoDias: 90, negativacaoValorMin: 200 }), false);
 });
+
+test('decisões do dono liberam valor alto e contestação, e impedem negativação', () => {
+  const p = { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' };
+  assert.equal(validarProposta(d('D4'), P, p).ok, false);
+  assert.equal(validarProposta({ ...d('D4'), aprovadoDono: true }, P, { ...p, mensagem: 'Oi, valor de R$ 8.002,80' }).ok, true);
+  assert.equal(validarProposta({ ...d('D7'), contestado: false }, P, p).ok, true);
+  const neg = { ...base, acao: 'sugerir_negativacao' };
+  assert.equal(validarProposta({ ...d('D3'), semNegativacao: true }, normalizarPolitica({ negativacaoDias: 90 }), neg).ok, false);
+});

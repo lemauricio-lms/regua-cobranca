@@ -27,7 +27,15 @@ export default async function handler(req, res) {
       eventos[id] = evento;
     }
 
-    const resultado = await rodarAgente({ devedores: DEVEDORES, politica, eventos });
+    // Decisões do dono (confirmação humana): só valores conhecidos, só ids da carteira.
+    const decisoes = req.body?.decisoes || {};
+    const devedores = DEVEDORES.map((d) => {
+      if (decisoes[d.id] === 'resolvido') return { ...d, contestado: false, decisao_do_dono: 'resolveu a contestação com o cliente' };
+      if (decisoes[d.id] === 'liberar') return { ...d, aprovadoDono: true, decisao_do_dono: 'liberou a cobrança acima do limite' };
+      if (decisoes[d.id] === 'sem_negativacao') return { ...d, semNegativacao: true, decisao_do_dono: 'não quer negativar este cliente' };
+      return d;
+    });
+    const resultado = await rodarAgente({ devedores, politica, eventos });
 
     const hoje = hojeSP();
     let feriados = [];

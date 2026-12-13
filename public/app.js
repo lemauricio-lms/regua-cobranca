@@ -16,7 +16,8 @@ const GRUPOS = [
   ['concluido', 'Concluídos', 'Nada mais a fazer.']];
 
 const estado = { codigo: ler(sessionStorage, 'codigo', ''), dividas: [], resultado: null, rodando: false, passo: 0,
-  cobrancas: ler(sessionStorage, 'cobrancas', {}) }; // id da dívida -> { pid, status, link, parcelas }
+  cobrancas: ler(sessionStorage, 'cobrancas', {}),
+  decisoes: ler(sessionStorage, 'decisoes', {}), locais: ler(sessionStorage, 'locais', {}), limite: 5000 }; // id da dívida -> { pid, status, link, parcelas }
 
 // Todo texto entra por textContent: nada vindo da IA ou da carteira vira HTML.
 function el(tag, props = {}, ...filhos) {
@@ -61,8 +62,8 @@ function sair(msg = '') {
   estado.codigo = ''; salvar(sessionStorage, 'codigo', ''); mostrar(false); $('#erro-codigo').textContent = msg; $('#codigo').focus();
 }
 async function carregar() {
-  const { dividas } = await api('api/carteira');
-  estado.dividas = dividas; mostrar(true); renderTudo();
+  const { dividas, politica: pol } = await api('api/carteira');
+  estado.dividas = dividas; estado.limite = pol?.limiteAprovacaoDono ?? 5000; mostrar(true); renderTudo();
 }
 $('#form-codigo').onsubmit = async (e) => {
   e.preventDefault();
@@ -78,6 +79,7 @@ $('#sair').onclick = () => sair();
 const soma = (xs) => xs.reduce((a, b) => a + b, 0);
 function grupoDe(p) {
   const cb = estado.cobrancas[p.id];
+  if (p.acao === 'sugerir_negativacao' && estado.locais[p.id]) return 'concluido';
   if (p.acao === 'encerrar' || (cb && PAGO.includes(cb.status) && !(cb.parcelas > 1))) return 'concluido';
   if (cb || p.acao === 'aguardar') return 'andamento';
   if (p.token) return 'pronto';
@@ -104,7 +106,7 @@ function renderTopo() {
   const prontos = por('pronto');
   const linhas = r.resumo.replace(/\*\*/g, '').split('\n').map((l) => l.replace(/^[-•*\d.\s]+/, '').trim()).filter(Boolean);
   topo.replaceChildren(el('div', { className: 'cartao hero' },
-    el('h2', { textContent: prontos.length ? `${prontos.length} cobranças prontas para você aprovar` : 'Análise concluída' }),
+    el('h2', { textContent: prontos.length ? `${prontos.length} ${prontos.length === 1 ? 'cobrança pronta' : 'cobranças prontas'} para você aprovar` : 'Análise concluída' }),
     el('div', { className: 'kpis' },
       kpi(brl(soma(prontos.map((p) => p.acordo?.total || 0))), 'em cobranças prontas'),
       kpi(String(por('decisao').length), 'precisam da sua decisão'),
@@ -131,6 +133,34 @@ function renderLista() {
       ...(itens.length ? itens.map((p) => cartao(estado.dividas.find((d) => d.id === p.id), p)) : [el('p', { className: 'vazio', textContent: 'Nenhum cliente aqui.' })]));
   });
   lista.replaceChildren(el('div', { className: 'quadro' }, ...colunas));
+}
+
+// Decisões do dono para os casos que o agente não resolve sozinho.
+function decisao(d, p) {
+  const tipo = d.contestado ? 'contestada' : p.acao === 'sugerir_negativacao' ? 'negativacao' : 'valor';
+  const textos = {
+    contestada: 'O cliente contesta esta dívida. Converse com ele primeiro. Se ficar resolvido, o agente prepara a cobrança.',
+    valor: `Valor acima do seu limite de ${brl(estado.limite)}. Você decide se o agente pode preparar a cobrança.`,
+    negativacao: 'Sua regra de negativação foi atingida. Você decide: negativar ou tentar um acordo antes. Nada é enviado sem o seu OK.' };
+  const decidir = (valor) => { estado.decisoes[d.id] = valor; salvar(sessionStorage, 'decisoes', estado.decisoes); aviso('Decisão registrada. Analisando de novo…'); rodar(); };
+  const zap = el('a', { className: 'btn sec', target: '_blank', rel: 'noopener', textContent: 'Falar no WhatsApp',
+    href: `https://wa.me/?text=${encodeURIComponent(`Olá, ${d.nome}! Queria conversar com você sobre uma pendência e resolver da melhor forma. Podemos falar agora?`)}` });
+  const botoes = {
+    contestada: [el('button', { className: 'prim', textContent: 'Já resolvi, pode cobrar', onclick: () => decidir('resolvido') }), zap],
+    valor: [el('button', { className: 'prim', textContent: 'Liberar o agente a cobrar', onclick: () => decidir('liberar') }), zap],
+    negativacao: [el('button', { className: 'prim', textContent: 'Tentar um acordo antes', onclick: () => decidir('sem_negativacao') }), negativar(d), zap] }[tipo];
+  return el('div', { className: 'decisao' }, el('p', { className: 'nota-decisao', textContent: textos[tipo] }),
+    el('div', { className: 'acoes' }, ...botoes,
+      el('button', { className: 'link', textContent: 'Decidir depois', onclick: (e) => e.target.closest('.card').classList.add('dispensado') })),
+    el('p', { className: 'nota', textContent: 'O WhatsApp abre para você escolher o contato. Nenhuma mensagem é enviada pela Régua.' }));
+}
+function negativar(d) {
+  const b = el('button', { className: 'sec', textContent: 'Negativar (simulado)' });
+  b.onclick = () => {
+    if (!b.confirmar) { b.confirmar = true; b.textContent = 'Confirmar: negativar'; setTimeout(() => { b.confirmar = false; b.textContent = 'Negativar (simulado)'; }, 4000); return; }
+    estado.locais[d.id] = 'negativar'; salvar(sessionStorage, 'locais', estado.locais); renderTudo(); aviso('Decisão registrada (simulada)');
+  };
+  return b;
 }
 
 // Kanban: o cartão muda de coluna quando o estado dele muda.
@@ -171,8 +201,10 @@ function cartao(d, p) {
       el('strong', { textContent: a.parcelas > 1 ? `${a.parcelas}x de ${brl(a.valor_parcela)}${ultima}` : `${brl(a.total)} à vista` }),
       el('small', { textContent: `Total ${brl(a.total)} · ${a.desconto_pct ? `desconto de ${a.desconto_pct}%` : 'sem desconto'}${vence ? ` · 1ª parcela ${vence}` : ''}` })));
   }
-  if (p.acao === 'escalar_humano') c.append(el('p', { className: 'nota-decisao', textContent: 'Nada foi preparado para este cliente. Resolva primeiro com ele e depois rode a análise de novo.' }));
-  if (p.acao === 'sugerir_negativacao') c.append(el('p', { className: 'nota-decisao', textContent: 'Só aparece porque a sua empresa tem regra de negativação. Nada é enviado nem registrado: a decisão é sua.' }));
+  if (['escalar_humano', 'sugerir_negativacao'].includes(p.acao) && grupoDe(p) !== 'concluido') c.append(decisao(d, p));
+  if (p.acao === 'sugerir_negativacao' && estado.locais[p.id]) c.append(el('div', { className: 'nota-decisao' },
+    'Você decidiu negativar este cliente. Neste protótipo o registro é simulado: nenhuma negativação foi feita. ',
+    el('button', { className: 'link', textContent: 'Desfazer', onclick: () => { delete estado.locais[p.id]; salvar(sessionStorage, 'locais', estado.locais); renderTudo(); } })));
 
   if (p.mensagem) {
     const texto = el('textarea', { value: p.mensagem, ariaLabel: `Mensagem para ${d.nome}` });
@@ -240,7 +272,7 @@ async function rodar() {
   estado.rodando = true; estado.passo = 0; renderTudo();
   const giro = setInterval(() => { estado.passo++; renderTopo(); }, 4000);
   try {
-    const r = await api('api/agente', { politica: politica(), acompanhar: Object.values(estado.cobrancas).map((c) => ({ pagamento_id: c.pid })) });
+    const r = await api('api/agente', { politica: politica(), acompanhar: Object.values(estado.cobrancas).map((c) => ({ pagamento_id: c.pid })), decisoes: estado.decisoes });
     estado.resultado = r;
     if (r.avisos?.length) aviso(r.avisos.join(' '));
   } catch (e) {
