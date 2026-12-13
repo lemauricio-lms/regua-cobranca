@@ -312,11 +312,11 @@ function cartao(d, p) {
     atualizar.onclick = () => executar(atualizar, async () => { cb.status = (await api(`api/pagamento?id=${cb.pid}`)).status; salvar(sessionStorage, 'cobrancas', estado.cobrancas); desenhar(); });
     const simular = el('button', { className: 'sec', textContent: 'Simular pagamento (só no teste)', hidden: pago });
     simular.onclick = () => executar(simular, async () => { cb.status = (await api('api/pagamento', { id: cb.pid })).status; salvar(sessionStorage, 'cobrancas', estado.cobrancas); desenhar(); aviso('Pagamento simulado'); });
-    rastro.replaceChildren(
+    rastro.replaceChildren(...[
       el('ol', { className: 'passos' }, el('li', { className: 'feito', textContent: 'Aprovado' }), el('li', { className: 'feito', textContent: 'Cobrança criada' }),
         el('li', { className: pago ? 'feito' : 'atual', textContent: pago ? (parcelado ? '1ª parcela paga' : 'Pago') : 'Aguardando pagamento' })),
       pago && parcelado ? el('p', { className: 'nota', textContent: 'Analise a carteira de novo para acompanhar as demais parcelas.' }) : null,
-      el('div', { className: 'acoes', style: 'margin-top:0' }, el('a', { className: 'btn sec', href: cb.link, target: '_blank', rel: 'noopener', textContent: 'Abrir cobrança' }), atualizar, simular), erro);
+      el('div', { className: 'acoes', style: 'margin-top:0' }, el('a', { className: 'btn sec', href: cb.link, target: '_blank', rel: 'noopener', textContent: 'Abrir cobrança' }), atualizar, simular), erro].filter(Boolean));
     reposicionar(c, p);
   };
   if (estado.cobrancas[p.id]) desenhar();
