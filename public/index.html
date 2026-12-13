@@ -3,34 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Régua: agente de cobrança para PME</title>
+  <title>Régua: cobrar sem perder o cliente</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Régua</h1>
-    <p>Um agente que decide a próxima ação de cobrança. Você aprova.</p>
-    <span class="selo">Ambiente de teste · dados fictícios</span>
+  <header class="cab">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">R</span>
+      <div><h1>Régua</h1><p>Cobrar sem perder o cliente</p></div>
+    </div>
+    <div class="cab-dir">
+      <span class="selo">Ambiente de teste · dados fictícios</span>
+      <button id="sair" class="link" hidden>Sair</button>
+    </div>
   </header>
+
   <main>
-    <section class="painel">
-      <label>Código de acesso <input id="codigo" type="password" autocomplete="off"></label>
-      <label>Desconto máximo (%) <input id="desconto" type="number" min="0" max="20" value="10"></label>
-      <label>Máximo de parcelas <input id="parcelas" type="number" min="1" max="12" value="6"></label>
-      <label>Negativar após (dias) <input id="neg-dias" type="number" min="30" placeholder="sem regra"></label>
-      <label>Valor mínimo p/ negativar (R$) <input id="neg-valor" type="number" min="0" placeholder="0"></label>
-      <button id="rodar">Rodar agente</button>
+    <noscript><p class="aviso-erro">Este app precisa de JavaScript para funcionar.</p></noscript>
+
+    <section id="gate" class="gate" hidden>
+      <form id="form-codigo" class="cartao">
+        <h2>Bem-vindo à Régua</h2>
+        <p>Um agente que olha cada cliente em atraso, sugere o próximo passo e deixa tudo pronto para você aprovar. Nada é enviado ou cobrado sem o seu OK.</p>
+        <label for="codigo">Código de acesso</label>
+        <input id="codigo" type="password" autocomplete="off" placeholder="Digite o código recebido por e-mail" required>
+        <p id="erro-codigo" class="erro" role="alert"></p>
+        <button type="submit" class="prim grande">Entrar</button>
+      </form>
     </section>
-    <p id="aviso" role="status"></p>
-    <section id="resumo" hidden></section>
-    <h2>Carteira em aberto</h2>
-    <div class="rolagem"><table>
-      <thead><tr><th>Cliente</th><th>Atraso</th><th>Original</th><th>Atualizado</th><th>Contexto</th></tr></thead>
-      <tbody id="carteira"></tbody>
-    </table></div>
-    <section id="propostas"></section>
-    <details id="trilha" hidden><summary>Como o agente chegou até aqui</summary><ol></ol></details>
+
+    <div id="app" hidden>
+      <section id="topo" aria-live="polite"></section>
+
+      <details id="regras" class="cartao regras">
+        <summary><span>Regras da sua empresa</span><small id="regras-resumo"></small></summary>
+        <p class="ajuda">O agente só trabalha dentro destes limites. Mudou algo? Analise a carteira de novo.</p>
+        <div class="campos">
+          <label>Desconto máximo (%)
+            <input id="desconto" type="number" min="0" max="20" value="10">
+            <small>Só vale para dívidas com 30 dias ou mais de atraso.</small></label>
+          <label>Máximo de parcelas
+            <input id="parcelas" type="number" min="1" max="12" value="6">
+            <small>Cada parcela precisa ter pelo menos R$ 100.</small></label>
+        </div>
+        <label class="check"><input id="neg-ativa" type="checkbox"> Minha empresa negativa clientes inadimplentes</label>
+        <p class="ajuda">Sem regra, o agente nunca sugere negativar: a decisão fica com você.</p>
+        <div id="neg-campos" class="campos" hidden>
+          <label>Negativar a partir de (dias de atraso)
+            <input id="neg-dias" type="number" min="30" value="90"></label>
+          <label>Valor mínimo da dívida (R$)
+            <input id="neg-valor" type="number" min="0" value="0"></label>
+        </div>
+      </details>
+
+      <div id="lista"></div>
+
+      <details id="trilha" class="cartao" hidden>
+        <summary>Como o agente decidiu</summary>
+        <ol></ol>
+        <p id="tecnico" class="ajuda"></p>
+      </details>
+    </div>
   </main>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>

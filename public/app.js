@@ -1,80 +1,242 @@
 const $ = (s) => document.querySelector(s);
 const brl = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const NOMES = { lembrete_amigavel: 'Lembrete amigável', propor_acordo: 'Propor acordo', escalar_humano: 'Decisão do dono',
-  sugerir_negativacao: 'Avaliar negativação', aguardar: 'Aguardar', encerrar: 'Encerrar: pago' };
-const cobrancas = {}; // id da dívida -> id do pagamento no Asaas
+const dataBR = (iso) => iso.split('-').reverse().join('/');
+const ler = (loja, k, padrao) => { try { return JSON.parse(loja.getItem(k)) ?? padrao; } catch { return padrao; } };
+const salvar = (loja, k, v) => { try { loja.setItem(k, JSON.stringify(v)); } catch { /* armazenamento indisponível */ } };
+const PAGO = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
+
+const ACAO = {
+  lembrete_amigavel: ['Lembrete amigável', 'azul'], propor_acordo: ['Propor acordo', 'azul'],
+  escalar_humano: ['Precisa da sua decisão', 'ambar'], sugerir_negativacao: ['Avaliar negativação', 'verm'],
+  aguardar: ['Aguardar o pagamento', 'cinza'], encerrar: ['Quitado', 'verde'] };
+const GRUPOS = [
+  ['pronto', 'Prontos para você aprovar', 'Revise a mensagem e aprove. Só então a cobrança é criada.'],
+  ['decisao', 'Precisam da sua decisão', 'O agente não age sozinho nestes casos.'],
+  ['andamento', 'Em andamento', 'Já existe cobrança: falta o cliente pagar.'],
+  ['concluido', 'Concluídos', 'Nada mais a fazer.']];
+
+const estado = { codigo: ler(sessionStorage, 'codigo', ''), dividas: [], resultado: null, rodando: false, passo: 0,
+  cobrancas: ler(sessionStorage, 'cobrancas', {}) }; // id da dívida -> { pid, status, link, parcelas }
 
 // Todo texto entra por textContent: nada vindo da IA ou da carteira vira HTML.
 function el(tag, props = {}, ...filhos) {
   const n = Object.assign(document.createElement(tag), props);
-  n.append(...filhos.filter(Boolean));
+  n.append(...filhos.filter((f) => f != null && f !== false));
   return n;
 }
-
+function aviso(texto) {
+  const t = $('#toast'); t.textContent = texto; t.classList.add('on');
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => t.classList.remove('on'), 2200);
+}
 async function api(url, corpo) {
   const r = await fetch(url, { method: corpo ? 'POST' : 'GET',
-    headers: { 'content-type': 'application/json', 'x-access-code': $('#codigo').value }, body: corpo && JSON.stringify(corpo) });
-  const dados = await r.json().catch(() => ({ erro: `Erro ${r.status}. Veja os logs na Vercel.` }));
-  if (!r.ok) throw new Error(dados.erro);
+    headers: { 'content-type': 'application/json', 'x-access-code': estado.codigo }, body: corpo && JSON.stringify(corpo) });
+  const dados = await r.json().catch(() => ({ erro: `Algo deu errado (erro ${r.status}). Tente de novo em instantes.` }));
+  if (!r.ok) throw Object.assign(new Error(dados.erro || 'Algo deu errado.'), { status: r.status });
   return dados;
 }
-const avisar = (t) => { $('#aviso').textContent = t; };
 
-async function carregar() {
-  const { dividas } = await api('api/carteira');
-  $('#carteira').replaceChildren(...dividas.map((d) => el('tr', {},
-    el('td', { textContent: d.nome }), el('td', { textContent: `${d.diasAtraso} dias` }),
-    el('td', { textContent: brl(d.valor) }), el('td', { textContent: brl(d.calculo.total) }),
-    el('td', { textContent: [d.historico, d.observacao].filter(Boolean).join(' · ') }))));
+// ---------- Regras da empresa ----------
+function politica() {
+  const ativa = $('#neg-ativa').checked;
+  return { descontoMaxPct: +$('#desconto').value, parcelasMax: +$('#parcelas').value,
+    negativacaoDias: ativa ? Math.max(30, +$('#neg-dias').value || 90) : 0, negativacaoValorMin: ativa ? +$('#neg-valor').value || 0 : 0 };
+}
+function atualizarRegras() {
+  const p = politica();
+  $('#neg-campos').hidden = !$('#neg-ativa').checked;
+  $('#regras-resumo').textContent = `Desconto até ${p.descontoMaxPct}% · até ${p.parcelasMax}x · ${p.negativacaoDias ? `negativa após ${p.negativacaoDias} dias` : 'sem negativação'}`;
+  salvar(localStorage, 'regras', { d: $('#desconto').value, p: $('#parcelas').value, a: $('#neg-ativa').checked, nd: $('#neg-dias').value, nv: $('#neg-valor').value });
+}
+function restaurarRegras() {
+  const s = ler(localStorage, 'regras', null);
+  if (s) { $('#desconto').value = s.d; $('#parcelas').value = s.p; $('#neg-ativa').checked = s.a; $('#neg-dias').value = s.nd; $('#neg-valor').value = s.nv; }
+  for (const i of ['#desconto', '#parcelas', '#neg-ativa', '#neg-dias', '#neg-valor']) $(i).addEventListener('input', atualizarRegras);
+  atualizarRegras();
 }
 
-function cartao(p) {
-  const c = el('article', { className: 'cartao' },
-    el('h3', {}, el('span', { textContent: p.nome }), el('span', { className: `tag ${p.acao}`, textContent: NOMES[p.acao] })),
-    el('p', { textContent: p.justificativa }));
-  if (p.acordo) c.append(el('p', { textContent: `${brl(p.acordo.total)} em ${p.acordo.parcelas}x de ${brl(p.acordo.valor_parcela)} · desconto ${p.acordo.desconto_pct}%${p.acordo.valor_ultima_parcela !== p.acordo.valor_parcela ? ` · última de ${brl(p.acordo.valor_ultima_parcela)}` : ''}${p.vencimento ? ` · 1º vencimento ${p.vencimento.split('-').reverse().join('/')}` : ''}` }));
-  const texto = p.mensagem ? el('textarea', { value: p.mensagem, ariaLabel: `Mensagem para ${p.nome}` }) : null;
-  if (texto) c.append(el('small', { textContent: `Mensagem sugerida (${p.canal}). O envio é simulado: copie e use como quiser.` }), texto);
+// ---------- Entrada ----------
+function mostrar(app) { $('#gate').hidden = app; $('#app').hidden = !app; $('#sair').hidden = !app; }
+function sair(msg = '') {
+  estado.codigo = ''; salvar(sessionStorage, 'codigo', ''); mostrar(false); $('#erro-codigo').textContent = msg; $('#codigo').focus();
+}
+async function carregar() {
+  const { dividas } = await api('api/carteira');
+  estado.dividas = dividas; mostrar(true); renderTudo();
+}
+$('#form-codigo').onsubmit = async (e) => {
+  e.preventDefault();
+  estado.codigo = $('#codigo').value.trim(); $('#erro-codigo').textContent = '';
+  const botao = e.submitter; botao.disabled = true;
+  try { await carregar(); salvar(sessionStorage, 'codigo', estado.codigo); }
+  catch (err) { sair(err.status === 401 ? 'Código incorreto. Confira o e-mail em que você o recebeu.' : err.message); }
+  botao.disabled = false;
+};
+$('#sair').onclick = () => sair();
 
-  if (p.token) {
-    const saida = el('span');
-    const aprovar = el('button', { textContent: 'Aprovar e gerar cobrança' });
-    const rejeitar = el('button', { className: 'sec', textContent: 'Rejeitar', onclick: () => c.remove() });
-    const status = el('button', { className: 'sec', textContent: 'Ver status', hidden: true });
-    const pagar = el('button', { className: 'sec', textContent: 'Simular pagamento', hidden: true });
-    const erro = el('span', { className: 'erro', role: 'alert' });
-    const executar = async (botao, fn) => { botao.disabled = true; erro.textContent = ''; try { await fn(); } catch (e) { erro.textContent = e.message; } botao.disabled = false; };
+// ---------- Tela ----------
+const soma = (xs) => xs.reduce((a, b) => a + b, 0);
+function grupoDe(p) {
+  const cb = estado.cobrancas[p.id];
+  if (p.acao === 'encerrar' || (cb && PAGO.includes(cb.status) && !(cb.parcelas > 1))) return 'concluido';
+  if (p.token) return 'pronto';
+  if (p.acao === 'aguardar' || cb) return 'andamento';
+  return 'decisao';
+}
+
+function renderTopo() {
+  const topo = $('#topo'); const r = estado.resultado;
+  if (estado.rodando) {
+    const passos = ['Lendo a carteira…', 'Consultando a Selic…', 'Simulando acordos…', 'Conferindo as regras da sua empresa…', 'Escrevendo as mensagens…'];
+    topo.replaceChildren(el('div', { className: 'cartao hero' }, el('p', { className: 'girando', textContent: passos[estado.passo % passos.length] }),
+      el('p', { className: 'ajuda', textContent: 'Isso leva até um minuto. Nada é enviado nem cobrado.' })));
+    return;
+  }
+  const total = soma(estado.dividas.map((d) => d.calculo.total));
+  if (!r) {
+    topo.replaceChildren(el('div', { className: 'cartao hero' },
+      el('h2', { textContent: `Você tem ${brl(total)} a receber de ${estado.dividas.length} clientes` }),
+      el('p', { textContent: 'O agente olha cada cliente, sugere o próximo passo e escreve a mensagem. Você revisa e aprova. Nada é enviado ou cobrado sem o seu OK.' }),
+      el('button', { className: 'prim grande', textContent: 'Analisar minha carteira', onclick: rodar })));
+    return;
+  }
+  const por = (g) => r.propostas.filter((p) => grupoDe(p) === g);
+  const prontos = por('pronto');
+  const linhas = r.resumo.replace(/\*\*/g, '').split('\n').map((l) => l.replace(/^[-•*\d.\s]+/, '').trim()).filter(Boolean);
+  topo.replaceChildren(el('div', { className: 'cartao hero' },
+    el('h2', { textContent: prontos.length ? `${prontos.length} cobranças prontas para você aprovar` : 'Análise concluída' }),
+    el('div', { className: 'kpis' },
+      kpi(brl(soma(prontos.map((p) => p.acordo?.total || 0))), 'em cobranças prontas'),
+      kpi(String(por('decisao').length), 'precisam da sua decisão'),
+      kpi(String(por('andamento').length), 'em andamento'),
+      kpi(String(por('concluido').length), 'concluídos')),
+    linhas.length ? el('p', { className: 'comece-titulo', textContent: 'Por onde começar' }) : null,
+    linhas.length ? el('ul', { className: 'comece' }, ...linhas.map((l) => el('li', { textContent: l }))) : null,
+    el('p', { className: 'ajuda', textContent: 'Você mexeu nas regras ou algo mudou? ' }, el('button', { className: 'link', textContent: 'Analisar de novo', onclick: rodar }))));
+}
+const kpi = (n, t) => el('div', { className: 'kpi' }, el('strong', { textContent: n }), el('span', { textContent: t }));
+
+function renderLista() {
+  const lista = $('#lista'); const r = estado.resultado;
+  if (estado.rodando) { lista.replaceChildren(...[1, 2, 3].map(() => el('div', { className: 'esqueleto' }))); return; }
+  if (!r) {
+    lista.replaceChildren(el('div', { className: 'grupo' }, el('h2', {}, 'Sua carteira ', el('span', { className: 'contagem', textContent: estado.dividas.length }))),
+      ...estado.dividas.map((d) => cartao(d, null)));
+    return;
+  }
+  const nodes = [];
+  for (const [g, titulo, sub] of GRUPOS) {
+    const itens = r.propostas.filter((p) => grupoDe(p) === g);
+    if (!itens.length) continue;
+    nodes.push(el('div', { className: 'grupo' }, el('h2', {}, titulo, ' ', el('span', { className: 'contagem', textContent: itens.length })), el('p', { textContent: sub })),
+      ...itens.map((p) => cartao(estado.dividas.find((d) => d.id === p.id), p)));
+  }
+  lista.replaceChildren(...nodes);
+}
+
+function cartao(d, p) {
+  const sev = d.diasAtraso >= 90 ? 'alto' : d.diasAtraso >= 30 ? 'medio' : '';
+  const c = el('article', { className: `cartao card ${p ? grupoDe(p) : ''}` });
+  c.append(el('div', { className: 'aviso-dispensa' }, el('span', { textContent: `${d.nome}: dispensado desta análise.` }),
+    el('button', { className: 'link', textContent: 'Desfazer', onclick: () => c.classList.remove('dispensado') })));
+  c.append(el('div', { className: 'topo-card' },
+    el('div', {}, el('h3', { textContent: d.nome }), el('div', { className: 'chips' },
+      el('span', { className: `chip ${sev}`, textContent: `${d.diasAtraso} dias de atraso` }),
+      d.contestado ? el('span', { className: 'chip alto', textContent: 'Contestada pelo cliente' }) : null)),
+    el('div', { className: 'valor' }, el('strong', { textContent: brl(d.calculo.total) }),
+      el('small', { textContent: `com multa e juros · original ${brl(d.valor)}` }))));
+  const ctx = [d.historico, d.observacao].filter(Boolean).join(' · ');
+  if (ctx) c.append(el('p', { className: 'ctx', textContent: ctx }));
+  if (!p) return c;
+
+  const [rotulo, cor] = ACAO[p.acao];
+  c.append(el('div', { className: 'reco' }, el('span', { className: `tag ${cor}`, textContent: rotulo }), el('p', { textContent: p.justificativa })));
+
+  if (p.acordo) {
+    const a = p.acordo; const vence = p.vencimento ? `vence em ${dataBR(p.vencimento)}` : '';
+    const ultima = a.valor_ultima_parcela !== a.valor_parcela ? ` (a última é ${brl(a.valor_ultima_parcela)})` : '';
+    c.append(el('div', { className: 'oferta' },
+      el('strong', { textContent: a.parcelas > 1 ? `${a.parcelas}x de ${brl(a.valor_parcela)}${ultima}` : `${brl(a.total)} à vista` }),
+      el('small', { textContent: `Total ${brl(a.total)} · ${a.desconto_pct ? `desconto de ${a.desconto_pct}%` : 'sem desconto'}${vence ? ` · 1ª parcela ${vence}` : ''}` })));
+  }
+  if (p.acao === 'escalar_humano') c.append(el('p', { className: 'nota-decisao', textContent: 'Nada foi preparado para este cliente. Resolva primeiro com ele e depois rode a análise de novo.' }));
+  if (p.acao === 'sugerir_negativacao') c.append(el('p', { className: 'nota-decisao', textContent: 'Só aparece porque a sua empresa tem regra de negativação. Nada é enviado nem registrado: a decisão é sua.' }));
+
+  if (p.mensagem) {
+    const texto = el('textarea', { value: p.mensagem, ariaLabel: `Mensagem para ${d.nome}` });
+    const copiar = el('button', { className: 'sec', textContent: 'Copiar mensagem', onclick: async () => {
+      try { await navigator.clipboard.writeText(texto.value); } catch { texto.select(); document.execCommand?.('copy'); }
+      aviso('Mensagem copiada'); } });
+    c.append(el('div', { className: 'msg' }, el('div', { className: 'msg-topo' },
+      el('span', { textContent: `Mensagem sugerida para ${p.canal === 'nenhum' ? 'uso livre' : p.canal}. Você pode editar.` }), copiar), texto));
+  }
+
+  const rastro = el('div', { className: 'rastro', hidden: true });
+  const erro = el('span', { className: 'erro', role: 'alert' });
+  const executar = async (botao, fn) => {
+    const rot = botao.textContent; botao.disabled = true; botao.textContent = 'Aguarde…'; erro.textContent = '';
+    try { await fn(); } catch (e) { erro.textContent = e.message; }
+    botao.disabled = false; botao.textContent = rot;
+  };
+  const desenhar = () => {
+    const cb = estado.cobrancas[p.id]; rastro.hidden = !cb; if (!cb) return;
+    const pago = PAGO.includes(cb.status); const parcelado = cb.parcelas > 1;
+    const atualizar = el('button', { className: 'sec', textContent: 'Atualizar status' });
+    atualizar.onclick = () => executar(atualizar, async () => { cb.status = (await api(`api/pagamento?id=${cb.pid}`)).status; salvar(sessionStorage, 'cobrancas', estado.cobrancas); desenhar(); });
+    const simular = el('button', { className: 'sec', textContent: 'Simular pagamento (só no teste)', hidden: pago });
+    simular.onclick = () => executar(simular, async () => { cb.status = (await api('api/pagamento', { id: cb.pid })).status; salvar(sessionStorage, 'cobrancas', estado.cobrancas); desenhar(); aviso('Pagamento simulado'); });
+    rastro.replaceChildren(
+      el('ol', { className: 'passos' }, el('li', { className: 'feito', textContent: 'Aprovado' }), el('li', { className: 'feito', textContent: 'Cobrança criada' }),
+        el('li', { className: pago ? 'feito' : 'atual', textContent: pago ? (parcelado ? '1ª parcela paga' : 'Pago') : 'Aguardando pagamento' })),
+      pago && parcelado ? el('p', { className: 'nota', textContent: 'Analise a carteira de novo para acompanhar as demais parcelas.' }) : null,
+      el('div', { className: 'acoes', style: 'margin-top:0' }, el('a', { className: 'btn sec', href: cb.link, target: '_blank', rel: 'noopener', textContent: 'Abrir cobrança' }), atualizar, simular), erro);
+  };
+  if (estado.cobrancas[p.id]) desenhar();
+
+  if (p.token && !estado.cobrancas[p.id]) {
+    const aprovar = el('button', { className: 'prim', textContent: 'Aprovar e gerar cobrança' });
+    const dispensar = el('button', { className: 'sec', textContent: 'Dispensar', onclick: () => c.classList.add('dispensado') });
     aprovar.onclick = () => executar(aprovar, async () => {
       const r = await api('api/cobranca', { token: p.token });
-      cobrancas[p.id] = r.pagamento_id;
-      aprovar.hidden = rejeitar.hidden = true; status.hidden = pagar.hidden = false;
-      saida.replaceChildren(el('a', { href: r.link, target: '_blank', rel: 'noopener', textContent: 'Abrir cobrança no Asaas' }), ` · ${r.status}`);
+      estado.cobrancas[p.id] = { pid: r.pagamento_id, status: r.status, link: r.link, parcelas: p.acordo.parcelas };
+      salvar(sessionStorage, 'cobrancas', estado.cobrancas);
+      acoes.remove(); nota.remove(); desenhar(); aviso('Cobrança criada no Asaas (teste)');
     });
-    status.onclick = () => executar(status, async () => { saida.textContent = `Status: ${(await api(`api/pagamento?id=${cobrancas[p.id]}`)).status}`; });
-    pagar.onclick = () => executar(pagar, async () => { saida.textContent = `Status: ${(await api('api/pagamento', { id: cobrancas[p.id] })).status}. Rode o agente de novo para atualizar.`; });
-    c.append(el('div', { className: 'acoes' }, aprovar, rejeitar, status, pagar, saida, erro));
+    const nota = el('p', { className: 'nota', textContent: 'Cria a cobrança no Asaas (ambiente de teste). A mensagem não é enviada: você copia e usa como quiser.' });
+    const acoes = el('div', { className: 'acoes' }, aprovar, dispensar);
+    c.append(acoes, nota);
   }
+  c.append(rastro);
   return c;
 }
 
-$('#rodar').onclick = async () => {
-  const botao = $('#rodar');
-  botao.disabled = true; avisar('O agente está analisando a carteira. Pode levar até um minuto.');
-  try {
-    const r = await api('api/agente', {
-      politica: { descontoMaxPct: +$('#desconto').value, parcelasMax: +$('#parcelas').value,
-        negativacaoDias: +$('#neg-dias').value, negativacaoValorMin: +$('#neg-valor').value },
-      acompanhar: Object.values(cobrancas).map((pagamento_id) => ({ pagamento_id })) });
-    $('#resumo').hidden = false;
-    $('#resumo').replaceChildren(el('strong', { textContent: 'Resumo do agente' }), el('p', { textContent: r.resumo.replace(/\*\*/g, '') }),
-      el('small', { textContent: `${r.modelo} · ${r.uso.chamadas} chamadas · ${r.uso.entrada} tokens de entrada, ${r.uso.saida} de saída${r.uso.custo_usd != null ? ` · ~US$ ${r.uso.custo_usd}` : ''}` }));
-    $('#propostas').replaceChildren(el('h2', { textContent: 'Próximas ações' }), ...r.propostas.map(cartao));
-    $('#trilha').hidden = false;
-    $('#trilha ol').replaceChildren(...r.trilha.map((t) => el('li', { className: t.rejeitado ? 'rejeitado' : '',
-      textContent: `${t.ferramenta}${t.entrada?.id ? ` (${t.entrada.id}${t.entrada.acao ? `, ${t.entrada.acao}` : ''})` : ''}${t.rejeitado ? ` — bloqueado: ${t.erros.join('; ')}` : ''}` })));
-    avisar(r.avisos.join(' '));
-  } catch (e) { avisar(e.message); }
-  botao.disabled = false;
-};
+function renderTrilha() {
+  const r = estado.resultado; const t = $('#trilha'); t.hidden = !r || estado.rodando; if (!r) return;
+  const nome = (id) => estado.dividas.find((d) => d.id === id)?.nome || id;
+  $('#trilha ol').replaceChildren(...r.trilha.map((x) => {
+    const quem = x.entrada?.id ? nome(x.entrada.id) : '';
+    const texto = { listar_carteira: 'Leu a carteira', consultar_selic: 'Consultou a taxa Selic no Banco Central',
+      simular_acordo: `Simulou um acordo para ${quem}`, registrar_proposta: `Registrou a proposta para ${quem}` }[x.ferramenta] || x.ferramenta;
+    return el('li', { className: x.rejeitado ? 'bloq' : '', textContent: x.rejeitado ? `${texto}: as regras bloquearam (${x.erros.join('; ')})` : texto });
+  }));
+  $('#tecnico').textContent = `Modelo ${r.modelo} · ${r.uso.chamadas} chamadas · ${r.uso.entrada} tokens de entrada e ${r.uso.saida} de saída${r.uso.custo_usd != null ? ` · cerca de US$ ${r.uso.custo_usd}` : ''}`;
+}
+function renderTudo() { renderTopo(); renderLista(); renderTrilha(); }
 
-carregar().catch((e) => avisar(e.message));
+async function rodar() {
+  estado.rodando = true; estado.passo = 0; renderTudo();
+  const giro = setInterval(() => { estado.passo++; renderTopo(); }, 4000);
+  try {
+    const r = await api('api/agente', { politica: politica(), acompanhar: Object.values(estado.cobrancas).map((c) => ({ pagamento_id: c.pid })) });
+    estado.resultado = r;
+    if (r.avisos?.length) aviso(r.avisos.join(' '));
+  } catch (e) {
+    if (e.status === 401) { clearInterval(giro); estado.rodando = false; return sair('Sua sessão expirou. Digite o código de novo.'); }
+    aviso(`Não foi possível analisar: ${e.message}`);
+  }
+  clearInterval(giro); estado.rodando = false; renderTudo();
+  $('#topo').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
+
+restaurarRegras();
+if (estado.codigo) carregar().catch(() => sair()); else mostrar(false);
