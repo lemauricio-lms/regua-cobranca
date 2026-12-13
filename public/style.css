@@ -1,7 +1,7 @@
 :root{--azul:#1d4ed8;--azul-claro:#e8eefc;--tinta:#14213d;--cinza:#5b6475;--linha:#dfe3ea;--fundo:#f4f6fb;--ambar:#b45309;--ambar-claro:#fff1d6;--verde:#166534;--verde-claro:#dcf5e3;--verm:#b42318;--verm-claro:#ffe3e0}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--tinta);background:var(--fundo)}
-.cab,main{max-width:880px;margin:0 auto;padding:16px}
+.cab,main{max-width:1280px;margin:0 auto;padding:16px}
 .cab{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:20px}
 .marca{display:flex;gap:12px;align-items:center}
 .logo{width:42px;height:42px;border-radius:12px;background:var(--azul);color:#fff;display:grid;place-items:center;font-weight:700;font-size:22px}
@@ -103,5 +103,23 @@ button:disabled{opacity:.55;cursor:wait}
 #trilha li.bloq{color:var(--verm)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
+
+.quadro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start;margin-top:18px}
+.coluna{background:#e9edf5;border-radius:14px;padding:10px;border-top:5px solid #c5ccd8;min-width:0}
+.coluna.pronto{border-top-color:var(--azul)}.coluna.decisao{border-top-color:#d97706}.coluna.concluido{border-top-color:#16a34a}
+.col-topo{padding:6px 6px 12px}
+.col-topo h2{font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 2px}
+.col-topo p{color:var(--cinza);font-size:13px;margin:0}
+.coluna .cartao{padding:14px;margin-bottom:10px}
+.coluna .valor{text-align:left}
+.coluna .topo-card{flex-direction:column;gap:8px}
+.coluna .acoes button,.coluna .acoes .btn{flex:1 1 100%}
+.coluna .msg textarea{min-height:120px}
+.coluna .oferta strong{font-size:17px}
+.vazio{color:var(--cinza);font-size:14px;text-align:center;padding:18px 8px;border:2px dashed #c5ccd8;border-radius:12px;margin:0}
+.carteira{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.carteira .cartao{margin:0}
+@media (max-width:1150px){.quadro{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.quadro{grid-template-columns:1fr}}
 @media (max-width:560px){.cab,main{padding:12px}.valor{text-align:left}.acoes button,.acoes .btn{flex:1 1 100%}h2{font-size:19px}.hero h2{font-size:21px}}
 @media (prefers-reduced-motion:reduce){.esqueleto,.girando::before{animation:none}}

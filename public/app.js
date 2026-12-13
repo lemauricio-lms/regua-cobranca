@@ -79,8 +79,8 @@ const soma = (xs) => xs.reduce((a, b) => a + b, 0);
 function grupoDe(p) {
   const cb = estado.cobrancas[p.id];
   if (p.acao === 'encerrar' || (cb && PAGO.includes(cb.status) && !(cb.parcelas > 1))) return 'concluido';
+  if (cb || p.acao === 'aguardar') return 'andamento';
   if (p.token) return 'pronto';
-  if (p.acao === 'aguardar' || cb) return 'andamento';
   return 'decisao';
 }
 
@@ -121,17 +121,29 @@ function renderLista() {
   if (estado.rodando) { lista.replaceChildren(...[1, 2, 3].map(() => el('div', { className: 'esqueleto' }))); return; }
   if (!r) {
     lista.replaceChildren(el('div', { className: 'grupo' }, el('h2', {}, 'Sua carteira ', el('span', { className: 'contagem', textContent: estado.dividas.length }))),
-      ...estado.dividas.map((d) => cartao(d, null)));
+      el('div', { className: 'carteira' }, ...estado.dividas.map((d) => cartao(d, null))));
     return;
   }
-  const nodes = [];
-  for (const [g, titulo, sub] of GRUPOS) {
+  const colunas = GRUPOS.map(([g, titulo, sub]) => {
     const itens = r.propostas.filter((p) => grupoDe(p) === g);
-    if (!itens.length) continue;
-    nodes.push(el('div', { className: 'grupo' }, el('h2', {}, titulo, ' ', el('span', { className: 'contagem', textContent: itens.length })), el('p', { textContent: sub })),
-      ...itens.map((p) => cartao(estado.dividas.find((d) => d.id === p.id), p)));
+    return el('section', { className: `coluna ${g}`, ariaLabel: titulo },
+      el('header', { className: 'col-topo' }, el('h2', {}, titulo, ' ', el('span', { className: 'contagem', textContent: itens.length })), el('p', { textContent: sub })),
+      ...(itens.length ? itens.map((p) => cartao(estado.dividas.find((d) => d.id === p.id), p)) : [el('p', { className: 'vazio', textContent: 'Nenhum cliente aqui.' })]));
+  });
+  lista.replaceChildren(el('div', { className: 'quadro' }, ...colunas));
+}
+
+// Kanban: o cartão muda de coluna quando o estado dele muda.
+function reposicionar(c, p) {
+  if (!c.isConnected) return;
+  const g = grupoDe(p); const destino = document.querySelector(`.coluna.${g}`); if (!destino) return;
+  c.className = `cartao card ${g}`;
+  if (c.parentElement !== destino) { destino.querySelector('.vazio')?.remove(); destino.append(c); }
+  for (const col of document.querySelectorAll('.coluna')) {
+    const n = col.querySelectorAll('.card').length; col.querySelector('.contagem').textContent = n;
+    if (!n && !col.querySelector('.vazio')) col.append(el('p', { className: 'vazio', textContent: 'Nenhum cliente aqui.' }));
   }
-  lista.replaceChildren(...nodes);
+  renderTopo();
 }
 
 function cartao(d, p) {
@@ -190,6 +202,7 @@ function cartao(d, p) {
         el('li', { className: pago ? 'feito' : 'atual', textContent: pago ? (parcelado ? '1ª parcela paga' : 'Pago') : 'Aguardando pagamento' })),
       pago && parcelado ? el('p', { className: 'nota', textContent: 'Analise a carteira de novo para acompanhar as demais parcelas.' }) : null,
       el('div', { className: 'acoes', style: 'margin-top:0' }, el('a', { className: 'btn sec', href: cb.link, target: '_blank', rel: 'noopener', textContent: 'Abrir cobrança' }), atualizar, simular), erro);
+    reposicionar(c, p);
   };
   if (estado.cobrancas[p.id]) desenhar();
 
