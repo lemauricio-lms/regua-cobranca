@@ -35,26 +35,10 @@
     <div id="app" hidden>
       <section id="topo" aria-live="polite"></section>
 
-      <details id="regras" class="cartao regras">
-        <summary><span>Regras da sua empresa</span><small id="regras-resumo"></small></summary>
-        <p class="ajuda">O agente só trabalha dentro destes limites. Mudou algo? Analise a carteira de novo.</p>
-        <div class="campos">
-          <label>Desconto máximo (%)
-            <input id="desconto" type="number" min="0" max="20" value="10">
-            <small>Só vale para dívidas com 30 dias ou mais de atraso.</small></label>
-          <label>Máximo de parcelas
-            <input id="parcelas" type="number" min="1" max="12" value="6">
-            <small>Cada parcela precisa ter pelo menos R$ 100.</small></label>
-        </div>
-        <label class="check"><input id="neg-ativa" type="checkbox"> Minha empresa negativa clientes inadimplentes</label>
-        <p class="ajuda">Sem regra, o agente nunca sugere negativar: a decisão fica com você.</p>
-        <div id="neg-campos" class="campos" hidden>
-          <label>Negativar a partir de (dias de atraso)
-            <input id="neg-dias" type="number" min="30" value="90"></label>
-          <label>Valor mínimo da dívida (R$)
-            <input id="neg-valor" type="number" min="0" value="0"></label>
-        </div>
-      </details>
+      <div class="cartao barra">
+        <div><strong>Regras de cobrança</strong><small id="regras-resumo"></small></div>
+        <button id="abrir-regras" class="sec" type="button">Editar regras</button>
+      </div>
 
       <div id="lista"></div>
 
@@ -65,6 +49,23 @@
       </details>
     </div>
   </main>
+  <dialog id="modal-regras" aria-labelledby="titulo-regras">
+    <form id="form-regras" method="dialog">
+      <header class="modal-topo">
+        <h2 id="titulo-regras">Regras de cobrança</h2>
+        <button type="button" class="link" id="fechar-regras" aria-label="Fechar">Fechar</button>
+      </header>
+      <p class="ajuda">O agente só trabalha dentro destas regras, e o código as garante. Mudou algo? Analise a carteira de novo.</p>
+      <div id="corpo-regras"></div>
+      <p id="erros-regras" class="erro" role="alert"></p>
+      <footer class="modal-rodape">
+        <button type="button" class="link" id="padrao-regras">Restaurar padrão</button>
+        <span class="espaco"></span>
+        <button type="button" class="sec" id="cancelar-regras">Cancelar</button>
+        <button type="submit" class="prim" id="salvar-regras">Salvar regras</button>
+      </footer>
+    </form>
+  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>

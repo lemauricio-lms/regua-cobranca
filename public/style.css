@@ -126,3 +126,23 @@ button:disabled{opacity:.55;cursor:wait}
 
 .decisao .acoes{margin-top:10px}.decisao .nota-decisao{margin-top:12px}
 .nota-decisao .link{display:inline;min-height:0;padding:0}
+
+.barra{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.barra small{display:block;color:var(--cinza);font-size:13px;margin-top:2px}
+dialog{border:0;border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);color:var(--tinta);box-shadow:0 20px 60px rgba(20,33,61,.35)}
+dialog::backdrop{background:rgba(20,33,61,.55)}
+#form-regras{padding:20px;display:flex;flex-direction:column;gap:10px}
+.modal-topo{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.modal-topo h2{margin:0}
+#corpo-regras h3{margin:14px 0 4px;font-size:16px}
+#corpo-regras .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:8px 0}
+.faixas{display:grid;gap:10px;margin:8px 0}
+.faixa{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;align-items:end;background:var(--fundo);border-radius:12px;padding:12px}
+.faixa>strong{grid-column:1/-1}
+.faixa input[type=number]:disabled{background:#eceff5;color:#8a93a6}
+.modal-rodape{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;padding-top:10px;border-top:1px solid var(--linha)}
+.espaco{flex:1}
+@media (max-width:560px){.modal-rodape button{flex:1 1 100%}.espaco{display:none}}
+.faixa label{min-width:0}
+.faixa input[type=number]{width:100%;min-width:0;box-sizing:border-box}
+.faixa .link{justify-self:start;align-self:center}

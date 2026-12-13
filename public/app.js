@@ -15,7 +15,7 @@ const GRUPOS = [
   ['andamento', 'Em andamento', 'Já existe cobrança: falta o cliente pagar.'],
   ['concluido', 'Concluídos', 'Nada mais a fazer.']];
 
-const estado = { codigo: ler(sessionStorage, 'codigo', ''), dividas: [], resultado: null, rodando: false, passo: 0,
+const estado = { regras: null, padrao: null, regrasMudaram: false, codigo: ler(sessionStorage, 'codigo', ''), dividas: [], resultado: null, rodando: false, passo: 0,
   cobrancas: ler(sessionStorage, 'cobrancas', {}),
   decisoes: ler(sessionStorage, 'decisoes', {}), locais: ler(sessionStorage, 'locais', {}), limite: 5000 }; // id da dívida -> { pid, status, link, parcelas }
 
@@ -37,24 +37,102 @@ async function api(url, corpo) {
   return dados;
 }
 
-// ---------- Regras da empresa ----------
+// ---------- Regras de cobrança (modal) ----------
+const regrasPadrao = (pol) => ({ multaPct: pol.multaPct, jurosMesPct: pol.jurosMesPct, parcelaMinima: pol.parcelaMinima,
+  limiteAprovacaoDono: pol.limiteAprovacaoDono, negativacaoAtiva: false, negativacaoDias: 90, negativacaoValorMin: 0,
+  faixas: structuredClone(pol.faixas) });
 function politica() {
-  const ativa = $('#neg-ativa').checked;
-  return { descontoMaxPct: +$('#desconto').value, parcelasMax: +$('#parcelas').value,
-    negativacaoDias: ativa ? Math.max(30, +$('#neg-dias').value || 90) : 0, negativacaoValorMin: ativa ? +$('#neg-valor').value || 0 : 0 };
+  const r = estado.regras;
+  return { multaPct: +r.multaPct, jurosMesPct: +r.jurosMesPct, parcelaMinima: +r.parcelaMinima, limiteAprovacaoDono: +r.limiteAprovacaoDono,
+    negativacaoDias: r.negativacaoAtiva ? Math.max(30, +r.negativacaoDias || 90) : 0, negativacaoValorMin: r.negativacaoAtiva ? +r.negativacaoValorMin || 0 : 0,
+    faixas: r.faixas.map((f) => ({ de: +f.de, ate: +f.ate, permiteAcordo: !!f.permiteAcordo, descontoMaxPct: +f.descontoMaxPct, parcelasMax: +f.parcelasMax })) };
 }
-function atualizarRegras() {
-  const p = politica();
-  $('#neg-campos').hidden = !$('#neg-ativa').checked;
-  $('#regras-resumo').textContent = `Desconto até ${p.descontoMaxPct}% · até ${p.parcelasMax}x · ${p.negativacaoDias ? `negativa após ${p.negativacaoDias} dias` : 'sem negativação'}`;
-  salvar(localStorage, 'regras', { d: $('#desconto').value, p: $('#parcelas').value, a: $('#neg-ativa').checked, nd: $('#neg-dias').value, nv: $('#neg-valor').value });
+function atualizarBarra() {
+  const r = estado.regras; if (!r) return; const n = r.faixas.length;
+  $('#regras-resumo').textContent = `${n} ${n === 1 ? 'faixa' : 'faixas'} de atraso · multa ${r.multaPct}% · juros ${r.jurosMesPct}% ao mês · ${r.negativacaoAtiva ? `negativa após ${r.negativacaoDias} dias` : 'sem negativação'}`;
 }
-function restaurarRegras() {
-  const s = ler(localStorage, 'regras', null);
-  if (s) { $('#desconto').value = s.d; $('#parcelas').value = s.p; $('#neg-ativa').checked = s.a; $('#neg-dias').value = s.nd; $('#neg-valor').value = s.nv; }
-  for (const i of ['#desconto', '#parcelas', '#neg-ativa', '#neg-dias', '#neg-valor']) $(i).addEventListener('input', atualizarRegras);
-  atualizarRegras();
+function validarRegras(r) {
+  const erros = []; const faixa = (v, min, max) => v !== '' && Number.isFinite(+v) && +v >= min && +v <= max;
+  if (!faixa(r.multaPct, 0, 10)) erros.push('Multa: de 0 a 10%.');
+  if (!faixa(r.jurosMesPct, 0, 5)) erros.push('Juros: de 0 a 5% ao mês.');
+  if (!faixa(r.parcelaMinima, 20, 1000)) erros.push('Parcela mínima: de R$ 20 a R$ 1.000.');
+  if (!faixa(r.limiteAprovacaoDono, 100, 1000000)) erros.push('Limite de aprovação do dono: a partir de R$ 100.');
+  if (r.negativacaoAtiva && !faixa(r.negativacaoDias, 30, 1800)) erros.push('Negativação: de 30 a 1.800 dias.');
+  if (r.faixas.length > 6) erros.push('No máximo 6 faixas.');
+  const ok = [];
+  r.faixas.forEach((f, i) => {
+    const n = i + 1; const de = +f.de; const ate = +f.ate;
+    if (!Number.isInteger(de) || !Number.isInteger(ate) || de < 1 || ate < de || ate > 9999) { erros.push(`Faixa ${n}: dias inteiros, de 1 a 9999, com "até" maior ou igual a "de".`); return; }
+    if (f.permiteAcordo) {
+      if (!faixa(f.descontoMaxPct, 0, 20)) erros.push(`Faixa ${n}: desconto de 0 a 20%.`);
+      if (!Number.isInteger(+f.parcelasMax) || +f.parcelasMax < 1 || +f.parcelasMax > 12) erros.push(`Faixa ${n}: parcelas de 1 a 12.`);
+    }
+    ok.push({ n, de, ate });
+  });
+  ok.sort((a, b) => a.de - b.de);
+  for (let i = 1; i < ok.length; i++) if (ok[i].de <= ok[i - 1].ate) erros.push(`As faixas ${ok[i - 1].n} e ${ok[i].n} se sobrepõem.`);
+  return erros;
 }
+function cobertura(r) {
+  const fs = r.faixas.map((f) => [+f.de, +f.ate]).filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= a).sort((a, b) => a[0] - b[0]);
+  if (!fs.length) return 'Sem faixas: nenhuma cobrança é preparada pelo agente e todos os clientes vão para a sua decisão.';
+  const buracos = []; let prox = 1;
+  for (const [a, b] of fs) { if (a > prox) buracos.push(`${prox} a ${a - 1}`); prox = Math.max(prox, b + 1); }
+  if (prox <= 9999) buracos.push(`${prox} a 9999`);
+  return buracos.length ? `Atrasos sem faixa (${buracos.join(', ')} dias) vão para a sua decisão.` : 'Todos os atrasos têm uma faixa.';
+}
+function abrirRegras(inicial) {
+  const r = structuredClone(inicial ?? estado.regras);
+  const corpo = $('#corpo-regras'); const salvarBtn = $('#salvar-regras'); const cob = el('p', { className: 'nota', role: 'status' });
+  const checar = () => { const e = validarRegras(r); $('#erros-regras').textContent = e.join(' '); salvarBtn.disabled = e.length > 0; cob.textContent = cobertura(r); };
+  const campo = (chave, rotulo, props, ajuda) => {
+    const i = el('input', { type: 'number', value: r[chave], ...props }); i.oninput = () => { r[chave] = i.value; checar(); };
+    return el('label', {}, rotulo, i, ajuda ? el('small', { textContent: ajuda }) : null);
+  };
+  const faixas = el('div', { className: 'faixas' });
+  const linha = (f, i) => {
+    const num = (chave, rotulo, props) => { const x = el('input', { type: 'number', value: f[chave], ...props }); x.oninput = () => { f[chave] = x.value; checar(); }; return el('label', {}, rotulo, x); };
+    const acordo = el('input', { type: 'checkbox', checked: f.permiteAcordo });
+    const desc = num('descontoMaxPct', 'Desconto máx. (%)', { min: 0, max: 20, step: 0.5, disabled: !f.permiteAcordo });
+    const parc = num('parcelasMax', 'Parcelas máx.', { min: 1, max: 12, disabled: !f.permiteAcordo });
+    acordo.onchange = () => { f.permiteAcordo = acordo.checked; desc.querySelector('input').disabled = parc.querySelector('input').disabled = !acordo.checked; checar(); };
+    return el('div', { className: 'faixa' }, el('strong', { textContent: `Faixa ${i + 1}` }),
+      num('de', 'De (dias)', { min: 1 }), num('ate', 'Até (dias)', { min: 1, max: 9999 }),
+      el('label', { className: 'check' }, acordo, 'Permite acordo'), desc, parc,
+      el('button', { type: 'button', className: 'link', textContent: 'Excluir', onclick: () => { r.faixas.splice(i, 1); desenhar(); } }));
+  };
+  const desenhar = () => {
+    faixas.replaceChildren(...r.faixas.map(linha),
+      el('button', { type: 'button', className: 'sec', textContent: '+ Adicionar faixa', disabled: r.faixas.length >= 6, onclick: () => {
+        const ult = Math.max(0, ...r.faixas.map((f) => +f.ate || 0)); const de = Math.min(ult + 1, 9999);
+        r.faixas.push({ de, ate: Math.min(de + 29, 9999), permiteAcordo: false, descontoMaxPct: 0, parcelasMax: 1 }); desenhar(); } }));
+    checar();
+  };
+  const neg = el('input', { type: 'checkbox', checked: r.negativacaoAtiva });
+  const negCampos = el('div', { className: 'campos', hidden: !r.negativacaoAtiva }, campo('negativacaoDias', 'Negativar a partir de (dias)', { min: 30 }), campo('negativacaoValorMin', 'Valor mínimo da dívida (R$)', { min: 0 }));
+  neg.onchange = () => { r.negativacaoAtiva = neg.checked; negCampos.hidden = !neg.checked; checar(); };
+  corpo.replaceChildren(
+    el('h3', { textContent: 'Régua por faixa de atraso' }),
+    el('p', { className: 'ajuda', textContent: 'Em cada faixa você define o que o agente pode oferecer. Use 9999 em "até" para não ter limite. Desconto só vale a partir de 30 dias de atraso.' }),
+    faixas, cob,
+    el('h3', { textContent: 'Regras gerais' }),
+    el('div', { className: 'campos' }, campo('multaPct', 'Multa por atraso (%)', { min: 0, max: 10, step: 0.1 }), campo('jurosMesPct', 'Juros (% ao mês)', { min: 0, max: 5, step: 0.1 }),
+      campo('parcelaMinima', 'Parcela mínima (R$)', { min: 20 }, 'Abaixo disso o agente não parcela.'), campo('limiteAprovacaoDono', 'Valor que exige a sua decisão (R$)', { min: 100 }, 'Dívidas acima disso vão para você.')),
+    el('label', { className: 'check' }, neg, 'Minha empresa negativa clientes inadimplentes'),
+    el('p', { className: 'ajuda', textContent: 'Sem regra, o agente nunca sugere negativar: a decisão fica com você.' }), negCampos);
+  desenhar();
+  $('#padrao-regras').onclick = () => abrirRegras(regrasPadrao(estado.padrao));
+  $('#form-regras').onsubmit = (e) => {
+    e.preventDefault(); if (validarRegras(r).length) return;
+    estado.regras = r; estado.limite = +r.limiteAprovacaoDono; salvar(localStorage, 'regras2', r); atualizarBarra(); $('#modal-regras').close();
+    if (estado.resultado) { estado.regrasMudaram = true; renderTopo(); }
+    aviso('Regras salvas. Analise a carteira de novo para aplicar.');
+  };
+  if (!$('#modal-regras').open) $('#modal-regras').showModal();
+}
+$('#abrir-regras').onclick = () => abrirRegras();
+$('#fechar-regras').onclick = $('#cancelar-regras').onclick = () => $('#modal-regras').close();
+$('#modal-regras').addEventListener('click', (e) => { if (e.target === $('#modal-regras')) $('#modal-regras').close(); });
 
 // ---------- Entrada ----------
 function mostrar(app) { $('#gate').hidden = app; $('#app').hidden = !app; $('#sair').hidden = !app; }
@@ -63,7 +141,11 @@ function sair(msg = '') {
 }
 async function carregar() {
   const { dividas, politica: pol } = await api('api/carteira');
-  estado.dividas = dividas; estado.limite = pol?.limiteAprovacaoDono ?? 5000; mostrar(true); renderTudo();
+  estado.dividas = dividas; estado.padrao = pol; estado.limite = pol.limiteAprovacaoDono;
+  const salvas = ler(localStorage, 'regras2', null);
+  estado.regras = salvas && Array.isArray(salvas.faixas) ? salvas : regrasPadrao(pol);
+  estado.limite = +estado.regras.limiteAprovacaoDono;
+  atualizarBarra(); mostrar(true); renderTudo();
 }
 $('#form-codigo').onsubmit = async (e) => {
   e.preventDefault();
@@ -106,6 +188,7 @@ function renderTopo() {
   const prontos = por('pronto');
   const linhas = r.resumo.replace(/\*\*/g, '').split('\n').map((l) => l.replace(/^[-•*\d.\s]+/, '').trim()).filter(Boolean);
   topo.replaceChildren(el('div', { className: 'cartao hero' },
+    estado.regrasMudaram ? el('p', { className: 'aviso-info', textContent: 'Você mudou as regras. Analise de novo para aplicar.' }) : null,
     el('h2', { textContent: prontos.length ? `${prontos.length} ${prontos.length === 1 ? 'cobrança pronta' : 'cobranças prontas'} para você aprovar` : 'Análise concluída' }),
     el('div', { className: 'kpis' },
       kpi(brl(soma(prontos.map((p) => p.acordo?.total || 0))), 'em cobranças prontas'),
@@ -269,7 +352,7 @@ function renderTrilha() {
 function renderTudo() { renderTopo(); renderLista(); renderTrilha(); }
 
 async function rodar() {
-  estado.rodando = true; estado.passo = 0; renderTudo();
+  estado.rodando = true; estado.passo = 0; estado.regrasMudaram = false; renderTudo();
   const giro = setInterval(() => { estado.passo++; renderTopo(); }, 4000);
   try {
     const r = await api('api/agente', { politica: politica(), acompanhar: Object.values(estado.cobrancas).map((c) => ({ pagamento_id: c.pid })), decisoes: estado.decisoes });
@@ -283,5 +366,4 @@ async function rodar() {
   $('#topo').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 
-restaurarRegras();
 if (estado.codigo) carregar().catch(() => sair()); else mostrar(false);

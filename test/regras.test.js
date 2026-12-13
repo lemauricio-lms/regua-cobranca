@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEVEDORES } from '../lib/carteira.js';
-import { calcularDivida, normalizarPolitica, POLITICA_PADRAO as P, proximoDiaUtil, validarProposta, valoresCitados } from '../lib/regras.js';
+import { calcularDivida, limitesPara, normalizarPolitica, validarFaixas, POLITICA_PADRAO as P, proximoDiaUtil, validarProposta, valoresCitados } from '../lib/regras.js';
 
 const d = (id) => DEVEDORES.find((x) => x.id === id);
 const base = { justificativa: 'teste' };
@@ -25,8 +25,8 @@ test('lê valores em reais', () => {
   assert.deepEqual(valoresCitados('R$ 1.150,00, R$ 3314,13 e R$ 480.'), [1150, 3314.13, 480]);
 });
 test('a tela não consegue passar dos tetos', () => {
-  const p = normalizarPolitica({ descontoMaxPct: 90, parcelasMax: 99 });
-  assert.deepEqual([p.descontoMaxPct, p.parcelasMax], [20, 12]);
+  const p = normalizarPolitica({ multaPct: 50, faixas: [{ de: 1, ate: 30, permiteAcordo: true, descontoMaxPct: 90, parcelasMax: 99 }] });
+  assert.deepEqual([p.multaPct, p.faixas[0].descontoMaxPct, p.faixas[0].parcelasMax], [10, 20, 12]);
 });
 test('pula fim de semana e feriado', () => {
   assert.equal(proximoDiaUtil('2026-12-25', ['2026-12-25']), '2026-12-28');
@@ -57,4 +57,28 @@ test('decisões do dono liberam valor alto e contestação, e impedem negativaç
   assert.equal(validarProposta({ ...d('D7'), contestado: false }, P, p).ok, true);
   const neg = { ...base, acao: 'sugerir_negativacao' };
   assert.equal(validarProposta({ ...d('D3'), semNegativacao: true }, normalizarPolitica({ negativacaoDias: 90 }), neg).ok, false);
+});
+
+test('a régua por faixa limita o que o agente pode oferecer', () => {
+  const acordo = { ...base, acao: 'propor_acordo', parcelas: 3, desconto_pct: 0, mensagem: 'Oi' };
+  assert.equal(validarProposta(d('D1'), P, acordo).ok, false, 'faixa de 1 a 15 dias só permite lembrete');
+  assert.equal(validarProposta(d('D1'), P, { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' }).ok, true);
+  assert.equal(validarProposta(d('D2'), P, { ...acordo, desconto_pct: 8 }).ok, false, 'acima do desconto da faixa');
+  assert.equal(validarProposta(d('D2'), P, { ...acordo, parcelas: 4 }).ok, false, 'acima das parcelas da faixa');
+  assert.equal(validarProposta(d('D2'), P, { ...acordo, desconto_pct: 5 }).ok, true);
+});
+test('sem faixa para o atraso, nada é cobrado pelo agente', () => {
+  const vazia = normalizarPolitica({ faixas: [] });
+  assert.equal(limitesPara(d('D2'), vazia), null);
+  assert.equal(validarProposta(d('D2'), vazia, { ...base, acao: 'lembrete_amigavel', mensagem: 'Oi' }).ok, false);
+});
+test('faixas sobrepostas ou inválidas são recusadas', () => {
+  const f = (de, ate) => ({ de, ate, permiteAcordo: false });
+  assert.deepEqual(validarFaixas([f(1, 30), f(31, 60)]), []);
+  assert.ok(validarFaixas([f(1, 30), f(20, 60)]).length > 0);
+  assert.ok(validarFaixas([f(10, 5)]).length > 0);
+  assert.ok(validarFaixas(Array.from({ length: 7 }, (_, i) => f(i * 10 + 1, i * 10 + 5))).length > 0);
+});
+test('multa e juros vêm da política da empresa', () => {
+  assert.equal(calcularDivida(d('D2'), normalizarPolitica({ multaPct: 0, jurosMesPct: 0 })).total, 3200);
 });

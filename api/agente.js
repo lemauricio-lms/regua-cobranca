@@ -1,13 +1,15 @@
 import { DEVEDORES } from '../lib/carteira.js';
 import { rodarAgente } from '../lib/agente.js';
 import { consultarFeriados, consultarPagamento, consultarParcelas } from '../lib/apis.js';
-import { ACOES_COM_COBRANCA, STATUS_PAGO, hojeSP, normalizarPolitica, proximoDiaUtil, somaDias } from '../lib/regras.js';
+import { ACOES_COM_COBRANCA, STATUS_PAGO, hojeSP, normalizarPolitica, proximoDiaUtil, somaDias, validarFaixas } from '../lib/regras.js';
 import { assinar, autorizar } from '../lib/seguranca.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' });
   if (!autorizar(req, res)) return;
   try {
+    const errosRegua = validarFaixas(req.body?.politica?.faixas);
+    if (errosRegua.length) return res.status(400).json({ erro: `Régua inválida: ${errosRegua.join('; ')}` });
     const politica = normalizarPolitica(req.body?.politica);
     const avisos = [];
 
